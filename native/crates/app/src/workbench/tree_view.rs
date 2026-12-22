@@ -757,6 +757,19 @@ impl Workbench {
             Value::Bool(true) => super::host_requests::uri_parts(&item.dto["resourceUri"]).ok().and_then(|(_, path)| path.parent().map(|folder| crate::quick_input::path_label(folder, self.workspace()))),
             _ => item.description(),
         };
+        // treeView.ts `TreeRenderer.renderElement`: a resource label takes `explorer.decorations` as its
+        // `fileDecorations`, a folder by `getFileKind`; the focused list's selection foreground wins over the color.
+        let is_folder = match item.theme_icon() {
+            Some("file") => false,
+            Some("folder") => true,
+            _ => item.collapsible != Collapsible::None,
+        };
+        let decoration = super::host_requests::uri_parts(&item.dto["resourceUri"]).ok().filter(|(scheme, _)| *scheme == "file").and_then(|(_, path)| self.file_decoration(&path, is_folder));
+        let selected_in_focus = selected && focused;
+        let decoration_color = self.decoration_color(decoration.as_ref(), self.setting("explorer.decorations.colors") != json!(false)).filter(|_| !selected_in_focus);
+        let badge = self.decoration_badge(decoration.as_ref(), decoration_color.unwrap_or(foreground)).filter(|_| self.setting("explorer.decorations.badges") != json!(false));
+        let badge = badge.map(|badge| if selected_in_focus { badge.text_color(selection_foreground.unwrap_or(foreground)) } else { badge });
+        let badge_selector = format!("tree-badge-{handle}");
         let clicked = handle.clone();
         let context_menu = context.clone();
         let menu_args = args.clone();
@@ -801,8 +814,10 @@ impl Workbench {
             .children(checkbox)
             .children(self.tree_item_icon(item, foreground).map(|icon| icon.ml(px(3.)).mr(px(6.))))
             // iconLabel.ts: the label shrinks with an ellipsis once its description is gone.
-            .child(div().min_w_0().truncate().when(item.strikethrough(), |label| label.line_through()).child(label))
+            // iconlabel.css: the badge is the label's `::after`, at its end.
+            .child(div().min_w_0().truncate().when(item.strikethrough(), |label| label.line_through()).when(description.is_none() && badge.is_some(), |label| label.flex_1()).when_some(decoration_color, |label, color| label.text_color(color)).child(label))
             .children(description.map(|description| super::icon_label::label_description().flex_1().min_w_0().truncate().opacity(0.7).child(description)))
+            .children(badge.map(|badge| badge.debug_selector(move || badge_selector)))
             .child(div().flex_none().ml_auto().invisible().group_hover(row_id, |actions| actions.visible()).when(selected || is_focus, |actions| actions.visible()).child(actions))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.tree_item_clicked(id, &clicked, window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {

@@ -507,3 +507,31 @@ fn a_file_icon_uri_is_opened_through_its_fs_path() {
     assert_eq!(super::icon_file_path(&json!({ "scheme": "https", "path": "/icon.svg" })).unwrap(), "/icon.svg");
     assert_eq!(super::icon_file_path(&json!({ "scheme": "file" })), None);
 }
+
+/// treeView.ts `TreeRenderer.renderElement`: an item with a file `resourceUri` is a resource label with the
+/// `explorer.decorations` options, so a decoration provider's letter follows it, until `badges` is off.
+#[gpui::test]
+fn a_resource_item_shows_its_file_decoration(cx: &mut TestAppContext) {
+    let mut resource = item("a", None, 0);
+    resource["resourceUri"] = json!({ "scheme": "file", "path": "/rscode-tree-decoration/a.ts" });
+    let (workbench, cx, receiver) = shown_tree("decoration", json!({}), &[(Value::Null, json!([[0, resource]]))], false, cx);
+    assert!(cx.debug_bounds("tree-badge-a").is_none(), "no provider, no badge");
+
+    let register = ForwardedRequest { req: 1, proxy: "MainThreadDecorations", method: "$registerDecorationProvider".into(), args: vec![json!(7), json!("Git")] };
+    drop(workbench.update_in(cx, |workbench, window, cx| workbench.handle_host_request(register, window, cx)));
+    let answer = |method: &str, args: &[Value]| match method {
+        "$provideDecorations" => Value::Object(args[1].as_array().unwrap().iter().filter(|request| crate::uri::json_fs_path(&request["uri"]).ends_with("a.ts")).map(|request| (request["id"].to_string(), json!([false, "Modified", "M", { "id": "gitDecoration.modifiedResourceForeground" }]))).collect()),
+        _ => Value::Null,
+    };
+    let asked = sent_with(&receiver, cx, answer).into_iter().filter(|(method, _)| *method == "$provideDecorations").count();
+    assert_eq!(asked, 1, "the row asks the provider for its resource");
+    draw(cx);
+    assert!(cx.debug_bounds("tree-badge-a").is_some(), "the row shows the provider's letter");
+
+    workbench.update(cx, |workbench, cx| {
+        workbench.settings.lock().unwrap().update_value("explorer.decorations.badges", Some(&json!(false)), config::service::Target::User, None, &[]).unwrap();
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("tree-badge-a").is_none(), "`explorer.decorations.badges` off");
+}
