@@ -77,7 +77,7 @@ pub struct SettingsEditor {
     /// The settings target tab: User, Workspace, or Folder with its folder.
     pub(super) target: Target,
     pub(super) folder: Option<PathBuf>,
-    groups: Vec<SettingsGroup>,
+    pub(super) groups: Vec<SettingsGroup>,
     model: Model,
     inspections: Vec<Inspection>,
     /// The search results in result order, `None` while browsing.
